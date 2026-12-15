@@ -48,7 +48,8 @@ async function pay(to, amount) {
   const acc = (await jget(`${REST}/cosmos/auth/v1beta1/accounts/${from}`)).account;
   const base = acc.base_account || acc;
   const msg = { typeUrl: '/cosmos.bank.v1beta1.MsgSend', value: { fromAddress: from, toAddress: to, amount: [{ denom: DENOM, amount }] } };
-  const raw = await offline.sign(from, [msg], FEE, '', { accountNumber: +base.account_number, sequence: +base.sequence, chainId: CHAIN_ID });
+  // Kontonummer kann > 2^53 sein, darum BigInt statt Number
+  const raw = await offline.sign(from, [msg], FEE, '', { accountNumber: BigInt(base.account_number), sequence: +base.sequence, chainId: CHAIN_ID });
   const res = await fetch(`${REST}/cosmos/tx/v1beta1/txs`, { method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ tx_bytes: Buffer.from(TxRaw.encode(raw).finish()).toString('base64'), mode: 'BROADCAST_MODE_SYNC' }) });
   const b = (await res.json()).tx_response;
