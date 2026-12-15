@@ -4,6 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Lenlen Run</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#14152b">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Lenlen">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="apple-touch-icon" href="/icon-192.png">
 <meta name="claude:search" content="Pixel-Endless-Runner im Stil von Subway Surfers für das Handy. Ein American XXL Bully in Blue Line rennt über drei Spuren durch eine Stadt im Abendlicht, wechselt per Wischen die Spur, springt über Hürden, rutscht unter Balken durch und sammelt Knochen.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap">
 <style>
@@ -147,10 +154,14 @@ async function finish(mm,bb){
   let t=(j.up?'⭐ LEVEL UP! ':'')+`+${j.gained} XP · Lv ${P.lv} (${P.cur}/${P.need})`;
   for(const o of j.payouts)t+=o.tx?`\n🎁 Level-Belohnung gesendet! Tx ${o.tx.slice(0,10)}…`:`\n⚠️ Belohnung fehlgeschlagen: ${o.error}`;
   $('res').textContent=t}catch(e){$('res').textContent=e.message}}
+const CID='neorinth-1',CUR={coinDenom:'NEORINTH',coinMinimalDenom:'uneorinth',coinDecimals:18};
+const CHAIN={chainId:CID,chainName:'Neorinth',rpc:'https://rpc.neorinth.io',rest:'https://api.neorinth.io',bip44:{coinType:118},
+ bech32Config:{bech32PrefixAccAddr:'cosmos',bech32PrefixAccPub:'cosmospub',bech32PrefixValAddr:'cosmosvaloper',bech32PrefixValPub:'cosmosvaloperpub',bech32PrefixConsAddr:'cosmosvalcons',bech32PrefixConsPub:'cosmosvalconspub'},
+ currencies:[CUR],feeCurrencies:[{...CUR,gasPriceStep:{low:0.025,average:0.025,high:0.04}}],stakeCurrency:CUR};
 $('wb').onclick=async()=>{let k=window.keplr;if(!k){await new Promise(r=>setTimeout(r,1500));k=window.keplr}
  if(!k){$('ws').textContent='Keplr nicht gefunden. Öffne die Seite im Keplr-Browser.';return}
- try{await k.enable('cosmoshub-4');const a=(await k.getKey('cosmoshub-4')).bech32Address;
-  const {nonce}=await api('nonce');const s=await k.signArbitrary('cosmoshub-4',a,'Lenlen Login '+nonce);
+ try{if(k.experimentalSuggestChain)await k.experimentalSuggestChain(CHAIN);await k.enable(CID);const a=(await k.getKey(CID)).bech32Address;
+  const {nonce}=await api('nonce');const s=await k.signArbitrary(CID,a,'Lenlen Login '+nonce);
   const j=await api('login',{address:a,nonce,pubKey:s.pub_key.value,signature:s.signature});
   T=j.token;P=j.state;setLv();$('wb').textContent='✅ '+a.slice(0,10)+'…'+a.slice(-4);
   $('ws').textContent=`Verbunden. Du bist Level ${P.lv} (${P.cur}/${P.need} XP).`}
@@ -158,6 +169,7 @@ $('wb').onclick=async()=>{let k=window.keplr;if(!k){await new Promise(r=>setTime
 let last=0;
 function loop(ts){const dt=Math.min(.05,(ts-last)/1000||0);last=ts;time+=dt;if(st==='run')update(dt);draw();requestAnimationFrame(loop)}
 requestAnimationFrame(loop);
+if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
 </script>
 </body>
 </html>
