@@ -6,10 +6,11 @@ import { Secp256k1, Secp256k1Signature, sha256 } from '@cosmjs/crypto';
 import { toBech32, fromBase64, toBase64, toUtf8 } from '@cosmjs/encoding';
 import { DirectSecp256k1HdWallet } from '@cosmjs/proto-signing';
 import { SigningStargateClient } from '@cosmjs/stargate';
-import { Tendermint37Client } from '@cosmjs/tendermint-rpc';
+import { TxRaw } from 'cosmjs-types/cosmos/tx/v1beta1/tx.js';
 
 const E = process.env;
 const CHAIN_ID = E.CHAIN_ID || 'neorinth-1';
+const REST = E.REST || 'https://api.neorinth.io';
 const RPC = E.RPC || 'https://rpc.neorinth.io';
 const DENOM = E.DENOM || 'uneorinth', PREFIX = E.PREFIX || 'cosmos';
 const FILE = E.DATA_FILE || './data.json', MAXD = +(E.MAX_DAILY || 20);
@@ -33,22 +34,31 @@ function level(xp) { let lv = 1, n = 400; while (xp >= n) { xp -= n; lv++; n = l
 const view = p => ({ ...level(p.xp), xp: p.xp, best: p.best });
 
 // ---------- Auszahlung ----------
-let client, from;
+// Ohne cosmjs-RPC-Client (der an der 1e18-Stimmkraft der Chain scheitert):
+// offline signieren, Konto und Broadcast über REST.
+let offline, from;
+const jget = async u => { const r = await fetch(u); if (!r.ok) throw new Error(`REST ${r.status} bei ${u.replace(REST, '')}`); return r.json(); };
 async function pay(to, amount) {
   if (!E.MNEMONIC) throw new Error('Keine Auszahlungs-Wallet konfiguriert');
-  if (!client) {
+  if (!offline) {
     const w = await DirectSecp256k1HdWallet.fromMnemonic(E.MNEMONIC, { prefix: PREFIX });
     from = (await w.getAccounts())[0].address;
-    // connectWithSigner ruft /status ab, und dessen voting_power (1e18) sprengt die 53-Bit-Zahlen von cosmjs.
-    // Darum: Verbindung ohne Status-Abfrage, Chain-ID fest setzen.
-    const tm = await Tendermint37Client.connect(RPC);
-    client = await SigningStargateClient.createWithSigner(tm, w);
-    client.chainId = CHAIN_ID;
+    offline = await SigningStargateClient.offline(w);
   }
-  const r = await client.sendTokens(from, to, [{ denom: DENOM, amount }],
-    FEE);
-  if (r.code) throw new Error(r.rawLog);
-  return r.transactionHash;
+  const acc = (await jget(`${REST}/cosmos/auth/v1beta1/accounts/${from}`)).account;
+  const base = acc.base_account || acc;
+  const msg = { typeUrl: '/cosmos.bank.v1beta1.MsgSend', value: { fromAddress: from, toAddress: to, amount: [{ denom: DENOM, amount }] } };
+  const raw = await offline.sign(from, [msg], FEE, '', { accountNumber: +base.account_number, sequence: +base.sequence, chainId: CHAIN_ID });
+  const res = await fetch(`${REST}/cosmos/tx/v1beta1/txs`, { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ tx_bytes: Buffer.from(TxRaw.encode(raw).finish()).toString('base64'), mode: 'BROADCAST_MODE_SYNC' }) });
+  const b = (await res.json()).tx_response;
+  if (!b || b.code) throw new Error(b?.raw_log || 'Broadcast fehlgeschlagen');
+  for (let i = 0; i < 15; i++) { // auf Aufnahme in einen Block warten
+    await new Promise(r => setTimeout(r, 1500));
+    const r = await fetch(`${REST}/cosmos/tx/v1beta1/txs/${b.txhash}`);
+    if (r.ok) { const t = (await r.json()).tx_response; if (t.code) throw new Error(t.raw_log); break; }
+  }
+  return b.txhash;
 }
 async function rewards(p, addr) {
   const out = [], top = Math.min(level(p.xp).lv, MAXLV);
@@ -60,7 +70,7 @@ async function rewards(p, addr) {
     if (db.day.n >= MAXD) { out.push({ k, error: 'Tageslimit erreicht, versuche es morgen' }); continue; }
     p.paid[k] = true; db.day.n++; save(); // vor dem Senden markieren: kein Doppel-Payout
     try { out.push({ k, tx: await pay(addr, String(BigInt(n) * PER_LV)) }); }
-    catch (e) { delete p.paid[k]; db.day.n--; out.push({ k, error: String(e.message).slice(0, 120) }); }
+    catch (e) { console.error('Auszahlung fehlgeschlagen:', e.stack || e); delete p.paid[k]; db.day.n--; out.push({ k, error: String(e.message).slice(0, 120) }); }
   }
   return out;
 }
