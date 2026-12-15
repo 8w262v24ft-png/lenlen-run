@@ -54,12 +54,13 @@ async function pay(to, amount) {
     body: JSON.stringify({ tx_bytes: Buffer.from(TxRaw.encode(raw).finish()).toString('base64'), mode: 'BROADCAST_MODE_SYNC' }) });
   const b = (await res.json()).tx_response;
   if (!b || b.code) throw new Error(b?.raw_log || 'Broadcast fehlgeschlagen');
-  for (let i = 0; i < 15; i++) { // auf Aufnahme in einen Block warten
+  let ok = false;
+  for (let i = 0; i < 40 && !ok; i++) { // bis ca. 60 s auf Aufnahme in einen Block warten
     await new Promise(r => setTimeout(r, 1500));
     const r = await fetch(`${REST}/cosmos/tx/v1beta1/txs/${b.txhash}`);
-    if (r.ok) { const t = (await r.json()).tx_response; if (t.code) throw new Error(t.raw_log); break; }
+    if (r.ok) { const t = (await r.json()).tx_response; if (t.code) throw new Error(t.raw_log); ok = true; }
   }
-  return b.txhash;
+  return { hash: b.txhash, ok };
 }
 async function rewards(p, addr) {
   const out = [], top = Math.min(level(p.xp).lv, MAXLV);
@@ -70,7 +71,7 @@ async function rewards(p, addr) {
     if (db.day?.d !== d) db.day = { d, n: 0 };
     if (db.day.n >= MAXD) { out.push({ k, error: 'Tageslimit erreicht, versuche es morgen' }); continue; }
     p.paid[k] = true; db.day.n++; save(); // vor dem Senden markieren: kein Doppel-Payout
-    try { out.push({ k, tx: await pay(addr, String(BigInt(n) * PER_LV)) }); }
+    try { const r = await pay(addr, String(BigInt(n) * PER_LV)); out.push({ k, tx: r.hash, pending: !r.ok }); }
     catch (e) { console.error('Auszahlung fehlgeschlagen:', e.stack || e); delete p.paid[k]; db.day.n--; out.push({ k, error: String(e.message).slice(0, 120) }); }
   }
   return out;
