@@ -1,1 +1,163 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Lenlen Run</title>
+<meta name="claude:search" content="Pixel-Endless-Runner im Stil von Subway Surfers für das Handy. Ein American XXL Bully in Blue Line rennt über drei Spuren durch eine Stadt im Abendlicht, wechselt per Wischen die Spur, springt über Hürden, rutscht unter Balken durch und sammelt Knochen.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap">
+<style>
+:root{--ink:#f3ecd2;--gold:#ffd166;--bg:#14152b;color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);font-family:'Press Start 2P',monospace;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+body{display:flex;justify-content:center;align-items:center}
+#g{position:relative;width:360px;height:640px}
+canvas{width:100%;height:100%;display:block;image-rendering:pixelated;touch-action:none}
+#hud{position:absolute;top:calc(var(--u)*5px);left:calc(var(--u)*6px);right:calc(var(--u)*6px);display:flex;justify-content:space-between;font-size:calc(var(--u)*6px);text-shadow:0 2px #000a;pointer-events:none}
+#ov{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:calc(var(--u)*8px);padding:calc(var(--u)*14px);text-align:center;background:#0a0a1ecc}
+#ov.off{display:none}
+h1{margin:0;font-size:calc(var(--u)*16px);color:var(--gold);text-shadow:0 calc(var(--u)*2px) #0008}
+p{margin:0;font-size:calc(var(--u)*5px);line-height:1.8}
+button{font:inherit;font-size:calc(var(--u)*7px);color:#14152b;background:var(--gold);border:0;border-bottom:calc(var(--u)*3px) solid #b8862b;padding:calc(var(--u)*6px) calc(var(--u)*10px);cursor:pointer}
+button:active{transform:translateY(2px)}
+button:focus-visible{outline:2px solid #fff}
+.alt{background:#6c86a3;border-bottom-color:#4a6180;color:#fff}
+#ws{word-break:break-all}
+#res{white-space:pre-line;color:var(--gold)}
+</style>
+</head>
+<body>
+<div id="g">
+  <canvas id="c" aria-label="Spielfeld"></canvas>
+  <div id="hud"><span id="sm">0 m</span><span id="sl">Lv –</span><span id="sb">🦴 0</span></div>
+  <div id="ov">
+    <h1 id="t">LENLEN</h1>
+    <p id="sub">American XXL Bully<br>Blue Line</p>
+    <p id="ins">Wische links und rechts für die Spur, hoch zum Springen, runter zum Rutschen.</p>
+    <p id="res"></p>
+    <button id="wb" class="alt">🔗 Keplr verbinden</button>
+    <p id="ws">Ohne Wallet spielst du nur zum Spaß. Mit Keplr sammelst du Level und Testnet-Coins.</p>
+    <button id="go">Los geht’s</button>
+  </div>
+</div>
+<script>
+const W=180,H=320,HOR=96,BASE=262,CX=90,LW=50;
+const $=id=>document.getElementById(id),cv=$('c'),x=cv.getContext('2d'),G=$('g');
+cv.width=W;cv.height=H;x.imageSmoothingEnabled=false;
+function fit(){const w=Math.min(innerWidth,innerHeight*9/16);G.style.width=w+'px';G.style.height=w*16/9+'px';G.style.setProperty('--u',w/180)}
+addEventListener('resize',fit);fit();
 
+// Lenlen: Blue-Line-Bully von hinten, 14x15 Pixel
+const PAL={k:'#141a26',b:'#6c86a3',d:'#4a6180',l:'#93abc7',r:'#d64545',t:'#4a6180',w:'#eef2f6'};
+const TOP=["..kk......kk..",".kddk....kddk.",".kdbbkkkkbbdk.","..kbbbbbbbbk..","..kbbbbbbbbk..","..krrrrrrrrk..",".kbbbbbbbbbbk.",".kbllbbbbllbk.",".kbbbbbbbbbbk.",".kbbdbbbbdbbk.",".kbbbbttbbbbk.","..kbbbbbbbbk.."];
+const LA=["..kdbk..kbdk..","..kwwk..kwwk..","..kkkk..kkkk.."],LB=["..kbdk..kdbk..","..kwwk...kwwk.","..kkkk...kkkk."];
+function mk(rows){const c=document.createElement('canvas');c.width=14;c.height=15;const q=c.getContext('2d');rows.forEach((r,j)=>[...r].forEach((ch,i)=>{if(PAL[ch]){q.fillStyle=PAL[ch];q.fillRect(i,j,1,1)}}));return c}
+const SA=mk(TOP.concat(LA)),SB=mk(TOP.concat(LB));
+
+// Skyline
+const SK=[],WIN=[];
+for(let i=0;i<W;i+=14){const h=18+((i*37)%30);SK.push([i,h,13]);for(let j=0;j<h/7-1;j++)if((i+j*7)%3)WIN.push([i+3,HOR-h+4+j*6,2,2]);}
+
+const sc=t=>.14+.86*t*t,Y=t=>HOR+(BASE-HOR)*t*t,X=(l,t)=>CX+(l-1)*LW*sc(t);
+let st='ready',lane=1,pl=1,jy=0,jv=0,slide=0,obs=[],m=0,bones=0,gap=0,time=0,ph=0,v=.5;
+let best=0;try{best=+localStorage.getItem('lenlenBest')||0}catch(e){}
+
+function reset(){lane=1;pl=1;jy=0;jv=0;slide=0;obs=[];m=0;bones=0;gap=.2;ph=0}
+async function start(){
+ if(st==='run')return;reset();
+ if(T){try{run=(await api('run/start',{})).run}catch(e){$('ws').textContent=e.message;return}}else run=null;
+ st='run';$('ov').classList.add('off')}
+function die(){st='over';if(m>best){best=Math.floor(m);try{localStorage.setItem('lenlenBest',best)}catch(e){}}
+ $('t').textContent='ERWISCHT!';$('sub').innerHTML=Math.floor(m)+' m · 🦴 '+bones+'<br>Rekord: '+Math.floor(best)+' m';
+ $('ins').textContent='Lenlen muss weiter!';$('go').textContent='Nochmal';$('res').textContent=T?'Wird gewertet …':'';$('ov').classList.remove('off');finish(Math.floor(m),bones)}
+$('go').onclick=start;
+
+const rnd=n=>Math.floor(Math.random()*n);
+function row(l,n=4){for(let i=0;i<n;i++)obs.push({k:'bone',l,t:-i*.07})}
+function spawn(){
+ const r=Math.random(),L=[0,1,2].sort(()=>Math.random()-.5),add=(k,l)=>obs.push({k,l,t:0});
+ if(r<.4){add('box',L[0]);if(Math.random()<.45)add('box',L[1]);row(L[2])}
+ else if(r<.62){const n=1+rnd(3);for(let i=0;i<n;i++)add('low',L[i]);if(n<3)row(L[n])}
+ else if(r<.8){add('high',L[0]);if(Math.random()<.5)add('high',L[1]);row(L[2])}
+ else row(L[0],6)}
+
+function act(a){
+ if(st!=='run')return;
+ if(a==='L')lane=Math.max(0,lane-1);
+ if(a==='R')lane=Math.min(2,lane+1);
+ if(a==='U'&&jy===0){jv=200;jy=.01;slide=0}
+ if(a==='D'){if(jy>0)jv=-320;else slide=.55}}
+addEventListener('keydown',e=>{const k={ArrowLeft:'L',a:'L',ArrowRight:'R',d:'R',ArrowUp:'U',w:'U',' ':'U',ArrowDown:'D',s:'D'}[e.key];
+ if(k){e.preventDefault();act(k)}else if(e.key==='Enter'&&st!=='run')start()});
+let dn=null;
+cv.addEventListener('pointerdown',e=>{dn={x:e.clientX,y:e.clientY,d:0}});
+cv.addEventListener('pointermove',e=>{if(!dn||dn.d)return;const dx=e.clientX-dn.x,dy=e.clientY-dn.y;
+ if(Math.max(Math.abs(dx),Math.abs(dy))>22){dn.d=1;act(Math.abs(dx)>Math.abs(dy)?(dx<0?'L':'R'):(dy<0?'U':'D'))}});
+addEventListener('pointerup',()=>dn=null);
+
+function update(dt){
+ v=Math.min(1.15,.5+m/2200);m+=v*dt*40;ph=(ph+v*dt*9)%9;
+ gap+=v*dt;if(gap>=.55){gap=0;spawn()}
+ pl+=(lane-pl)*Math.min(1,dt*14);
+ if(jy>0||jv>0){jy+=jv*dt;jv-=650*dt;if(jy<=0){jy=0;jv=0}}
+ if(slide>0)slide-=dt;
+ for(const o of obs){o.t+=v*dt;
+  if(!o.d&&o.t>.93&&o.t<1.05&&Math.abs(pl-o.l)<.55){
+   if(o.k==='bone'){o.d=1;bones++}
+   else if(o.k==='box'||(o.k==='low'&&jy<11)||(o.k==='high'&&slide<=0)){die();return}}}
+ obs=obs.filter(o=>o.t<1.2&&!o.d)}
+
+function rect(a,b,c,d,col){x.fillStyle=col;x.fillRect(Math.round(a),Math.round(b),Math.max(1,Math.round(c)),Math.max(1,Math.round(d)))}
+function drawObj(o){
+ if(o.t<.03)return;const s=sc(o.t),bx=X(o.l,o.t),by=Y(o.t);
+ if(o.k==='box'){const w=34*s,h=28*s;rect(bx-w/2,by-1.5*s,w,2*s,'#0006');rect(bx-w/2,by-h,w,h,'#8a5a3c');rect(bx-w/2,by-h,w,h*.2,'#b27a52');
+  rect(bx-w/2,by-h/2,w,2*s,'#5e3b27');rect(bx-s,by-h,2*s,h,'#5e3b27')}
+ else if(o.k==='low'){rect(bx-17*s,by-12*s,3*s,12*s,'#eee');rect(bx+14*s,by-12*s,3*s,12*s,'#eee');
+  for(let i=0;i<6;i++)rect(bx-17*s+i*34*s/6,by-12*s,34*s/6,4*s,i%2?'#fff':'#d64545')}
+ else if(o.k==='high'){rect(bx-17*s,by-36*s,3*s,36*s,'#555');rect(bx+14*s,by-36*s,3*s,36*s,'#555');
+  for(let i=0;i<8;i++)rect(bx-17*s+i*34*s/8,by-30*s,34*s/8,6*s,i%2?'#14152b':'#ffd166')}
+ else{const y=by-10*s;rect(bx-5*s,y-1.5*s,10*s,3*s,'#f3ecd2');for(const dx of[-7,4])for(const dy of[-3.5,.5])rect(bx+dx*s,y+dy*s,3*s,3*s,'#f3ecd2')}}
+function drawDog(){const fx=Math.round(X(pl,1)),by=BASE-Math.round(jy);
+ rect(fx-12+jy/4,BASE-1,24-jy/2,3,'#0007');
+ const sp=jy>0?SA:(Math.floor(time*10)%2?SA:SB);
+ if(slide>0)x.drawImage(sp,0,0,14,15,fx-14,by-16,28,16);else x.drawImage(sp,0,0,14,15,fx-14,by-30,28,30)}
+
+function draw(){
+ ['#1f2147','#2b2d5c','#44356b','#7a4372','#b7586f','#e8826a'].forEach((c,i)=>rect(0,i*HOR/6,W,HOR/6+1,c));
+ for(const b of SK)rect(b[0],HOR-b[1],b[2],b[1]+1,'#161838');
+ for(const w of WIN)rect(w[0],w[1],w[2],w[3],'#ffd166');
+ rect(0,HOR,W,H-HOR,'#23263a');
+ x.fillStyle='#3a3f58';x.beginPath();
+ x.moveTo(CX-1.5*LW*sc(0),HOR);x.lineTo(CX+1.5*LW*sc(0),HOR);x.lineTo(CX+1.5*LW*sc(1.25),Y(1.25));x.lineTo(CX-1.5*LW*sc(1.25),Y(1.25));x.fill();
+ for(const l of[.5,1.5])for(let k=0;k<9;k++){const t=((k+ph)%9)/9,t2=t+.04;
+  x.fillStyle='#e8e1c8';x.beginPath();x.moveTo(X(l,t)-.5*sc(t),Y(t));x.lineTo(X(l,t)+.5*sc(t),Y(t));x.lineTo(X(l,t2)+.5*sc(t2),Y(t2));x.lineTo(X(l,t2)-.5*sc(t2),Y(t2));x.fill()}
+ for(let k=0;k<6;k++){const t=((k+ph*6/9)%6)/6;if(t<.05)continue;
+  for(const sd of[-1,1]){const px=CX+sd*1.8*LW*sc(t),py=Y(t),s=sc(t);rect(px-s,py-34*s,2*s,34*s,'#555a75');rect(px-3*s,py-36*s,6*s,3*s,'#ffd166')}}
+ obs.sort((a,b)=>a.t-b.t);
+ for(const o of obs)if(o.t<1)drawObj(o);
+ drawDog();
+ for(const o of obs)if(o.t>=1)drawObj(o);
+ $('sm').textContent=Math.floor(m)+' m';$('sb').textContent='🦴 '+bones}
+
+let T=null,P=null,run=null;
+async function api(p,b){const r=await fetch('/api/'+p,{method:b?'POST':'GET',headers:{'content-type':'application/json','x-token':T||''},body:b?JSON.stringify(b):undefined});const j=await r.json();if(!r.ok)throw new Error(j.error||'Fehler');return j}
+const setLv=()=>$('sl').textContent=P?'Lv '+P.lv:'Lv –';
+async function finish(mm,bb){
+ if(!T||!run)return;const id=run;run=null;
+ try{const j=await api('run/end',{run:id,m:mm,bones:bb});P=j.state;setLv();
+  let t=(j.up?'⭐ LEVEL UP! ':'')+`+${j.gained} XP · Lv ${P.lv} (${P.cur}/${P.need})`;
+  for(const o of j.payouts)t+=o.tx?`\n🎁 Level-Belohnung gesendet! Tx ${o.tx.slice(0,10)}…`:`\n⚠️ Belohnung fehlgeschlagen: ${o.error}`;
+  $('res').textContent=t}catch(e){$('res').textContent=e.message}}
+$('wb').onclick=async()=>{let k=window.keplr;if(!k){await new Promise(r=>setTimeout(r,1500));k=window.keplr}
+ if(!k){$('ws').textContent='Keplr nicht gefunden. Öffne die Seite im Keplr-Browser.';return}
+ try{await k.enable('cosmoshub-4');const a=(await k.getKey('cosmoshub-4')).bech32Address;
+  const {nonce}=await api('nonce');const s=await k.signArbitrary('cosmoshub-4',a,'Lenlen Login '+nonce);
+  const j=await api('login',{address:a,nonce,pubKey:s.pub_key.value,signature:s.signature});
+  T=j.token;P=j.state;setLv();$('wb').textContent='✅ '+a.slice(0,10)+'…'+a.slice(-4);
+  $('ws').textContent=`Verbunden. Du bist Level ${P.lv} (${P.cur}/${P.need} XP).`}
+ catch(e){$('ws').textContent='Verbindung fehlgeschlagen: '+e.message}};
+let last=0;
+function loop(ts){const dt=Math.min(.05,(ts-last)/1000||0);last=ts;time+=dt;if(st==='run')update(dt);draw();requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
