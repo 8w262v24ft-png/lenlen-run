@@ -143,7 +143,7 @@ async function api(p,b){const r=await fetch('/api/'+p,{method:b?'POST':'GET',hea
 const setLv=()=>$('sl').textContent=P?'Lv '+P.lv:'Lv –';
 async function finish(mm,bb){
  if(!T||!run)return;const id=run;run=null;
- try{const j=await api('run/end',{run:id,m:mm,bones:bb});P=j.state;setLv();
+ try{const j=await api('run/end',{run:id,m:mm,bones:bb});P=j.state;setLv();$('ws').textContent=`Level ${P.lv} · ${P.cur}/${P.need} XP`;
   let t=(j.up?'⭐ LEVEL UP! ':'')+`+${j.gained} XP · Lv ${P.lv} (${P.cur}/${P.need})`;
   for(const o of j.payouts)t+=o.tx?`\n🎁 Level-Belohnung gesendet! Tx ${o.tx.slice(0,10)}…`:`\n⚠️ Belohnung fehlgeschlagen: ${o.error}`;
   $('res').textContent=t}catch(e){$('res').textContent=e.message}}
