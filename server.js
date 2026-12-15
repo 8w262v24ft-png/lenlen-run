@@ -1,7 +1,9 @@
 import express from 'express';
 import crypto from 'crypto';
 import fs from 'fs';
-import { verifyADR36Amino } from '@keplr-wallet/cosmos';
+import { serializeSignDoc, rawSecp256k1PubkeyToRawAddress } from '@cosmjs/amino';
+import { Secp256k1, Secp256k1Signature, sha256 } from '@cosmjs/crypto';
+import { toBech32, fromBase64, toBase64, toUtf8 } from '@cosmjs/encoding';
 import { DirectSecp256k1HdWallet } from '@cosmjs/proto-signing';
 import { SigningStargateClient } from '@cosmjs/stargate';
 
@@ -12,6 +14,15 @@ const FILE = E.DATA_FILE || './data.json', MAXD = +(E.MAX_DAILY || 20);
 const MAXLV = 10, PER_LV = 50000; // Level n (2..10) zahlt n * 0.05 Coins, einmal pro Wallet
 const db = fs.existsSync(FILE) ? JSON.parse(fs.readFileSync(FILE)) : { players: {} };
 const save = () => fs.writeFileSync(FILE, JSON.stringify(db));
+
+// ---------- Keplr-Signatur prüfen (ADR-36, signArbitrary) ----------
+async function verifyADR36(address, message, pubKeyB64, sigB64) {
+  const pub = fromBase64(pubKeyB64);
+  if (toBech32(PREFIX, rawSecp256k1PubkeyToRawAddress(pub)) !== address) return false;
+  const doc = { chain_id: '', account_number: '0', sequence: '0', fee: { gas: '0', amount: [] },
+    msgs: [{ type: 'sign/MsgSignData', value: { signer: address, data: toBase64(toUtf8(message)) } }], memo: '' };
+  return Secp256k1.verifySignature(Secp256k1Signature.fromFixedLength(fromBase64(sigB64)), sha256(serializeSignDoc(doc)), pub);
+}
 
 // ---------- Level: Stufe n braucht n*400 XP. XP pro Lauf = Meter + 5 pro Knochen ----------
 function level(xp) { let lv = 1, n = 400; while (xp >= n) { xp -= n; lv++; n = lv * 400; } return { lv, cur: xp, need: n }; }
@@ -71,13 +82,12 @@ const nonces = new Map(), sess = new Map();
 app.get('/api/nonce', (q, r) => {
   const n = crypto.randomBytes(16).toString('hex'); nonces.set(n, Date.now() + 3e5); r.json({ nonce: n });
 });
-app.post('/api/login', (q, r) => {
+app.post('/api/login', async (q, r) => {
   try {
     const { address, pubKey, signature, nonce } = q.body;
     if (!(nonces.get(nonce) > Date.now())) throw new Error('Nonce ungültig');
     nonces.delete(nonce);
-    const ok = verifyADR36Amino(PREFIX, address, 'Lenlen Login ' + nonce,
-      Buffer.from(pubKey, 'base64'), Buffer.from(signature, 'base64'));
+    const ok = await verifyADR36(address, 'Lenlen Login ' + nonce, pubKey, signature);
     if (!ok) throw new Error('Signatur ungültig');
     const token = crypto.randomBytes(24).toString('hex'); sess.set(token, address);
     db.players[address] ||= { xp: 0, best: 0, paid: {}, run: null }; save();
