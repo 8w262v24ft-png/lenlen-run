@@ -29,7 +29,7 @@ button:active{transform:translateY(2px)}
 button:focus-visible{outline:2px solid #fff}
 .alt{background:#6c86a3;border-bottom-color:#4a6180;color:#fff}
 #ws{word-break:break-all}
-#res{white-space:pre-line;color:var(--gold)}
+#res{white-space:pre-line;color:var(--gold);word-break:break-all}
 </style>
 </head>
 <body>
@@ -152,7 +152,7 @@ async function finish(mm,bb){
  if(!T||!run)return;const id=run;run=null;
  try{const j=await api('run/end',{run:id,m:mm,bones:bb});P=j.state;setLv();$('ws').textContent=`Level ${P.lv} · ${P.cur}/${P.need} XP`;
   let t=(j.up?'⭐ LEVEL UP! ':'')+`+${j.gained} XP · Lv ${P.lv} (${P.cur}/${P.need})`;
-  for(const o of j.payouts)t+=o.tx?`\n🎁 Level-Belohnung gesendet! Tx ${o.tx.slice(0,10)}…`:`\n⚠️ Belohnung fehlgeschlagen: ${o.error}`;
+  for(const o of j.payouts)t+=o.tx?(o.pending?`\n⏳ Gesendet, aber noch nicht in einem Block bestätigt. Tx: ${o.tx}`:`\n🎁 Level-Belohnung bestätigt! Tx: ${o.tx}`):`\n⚠️ Belohnung fehlgeschlagen: ${o.error}`;
   $('res').textContent=t}catch(e){$('res').textContent=e.message}}
 const CID='neorinth-1',CUR={coinDenom:'NEORINTH',coinMinimalDenom:'uneorinth',coinDecimals:18};
 const CHAIN={chainId:CID,chainName:'Neorinth',rpc:'https://rpc.neorinth.io',rest:'https://api.neorinth.io',bip44:{coinType:118},
