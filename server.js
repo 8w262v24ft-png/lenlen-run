@@ -8,10 +8,12 @@ import { DirectSecp256k1HdWallet } from '@cosmjs/proto-signing';
 import { SigningStargateClient } from '@cosmjs/stargate';
 
 const E = process.env;
-const RPC = E.RPC || 'https://rpc.sentry-01.theta-testnet.polypore.xyz';
-const DENOM = E.DENOM || 'uatom', PREFIX = E.PREFIX || 'cosmos';
+const RPC = E.RPC || 'https://rpc.neorinth.io';
+const DENOM = E.DENOM || 'uneorinth', PREFIX = E.PREFIX || 'cosmos';
 const FILE = E.DATA_FILE || './data.json', MAXD = +(E.MAX_DAILY || 20);
-const MAXLV = 10, PER_LV = 50000; // Level n (2..10) zahlt n * 0.05 Coins, einmal pro Wallet
+const GAS = 250000, GAS_PRICE = parseFloat(E.GAS_PRICE || '0.025');
+const FEE = { amount: [{ denom: DENOM, amount: String(Math.ceil(GAS * GAS_PRICE)) }], gas: String(GAS) };
+const MAXLV = 10, PER_LV = BigInt(E.REWARD_PER_LV || '50000000000000000'); // 0,05 Token bei 18 Nachkommastellen // Level n (2..10) zahlt n * 0.05 Coins, einmal pro Wallet
 const db = fs.existsSync(FILE) ? JSON.parse(fs.readFileSync(FILE)) : { players: {} };
 const save = () => fs.writeFileSync(FILE, JSON.stringify(db));
 
@@ -38,7 +40,7 @@ async function pay(to, amount) {
     client = await SigningStargateClient.connectWithSigner(RPC, w);
   }
   const r = await client.sendTokens(from, to, [{ denom: DENOM, amount }],
-    { amount: [{ denom: DENOM, amount: '10000' }], gas: '250000' });
+    FEE);
   if (r.code) throw new Error(r.rawLog);
   return r.transactionHash;
 }
@@ -51,7 +53,7 @@ async function rewards(p, addr) {
     if (db.day?.d !== d) db.day = { d, n: 0 };
     if (db.day.n >= MAXD) { out.push({ k, error: 'Tageslimit erreicht, versuche es morgen' }); continue; }
     p.paid[k] = true; db.day.n++; save(); // vor dem Senden markieren: kein Doppel-Payout
-    try { out.push({ k, tx: await pay(addr, String(n * PER_LV)) }); }
+    try { out.push({ k, tx: await pay(addr, String(BigInt(n) * PER_LV)) }); }
     catch (e) { delete p.paid[k]; db.day.n--; out.push({ k, error: String(e.message).slice(0, 120) }); }
   }
   return out;
