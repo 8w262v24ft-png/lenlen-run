@@ -38,7 +38,7 @@ async function pay(to, amount) {
     client = await SigningStargateClient.connectWithSigner(RPC, w);
   }
   const r = await client.sendTokens(from, to, [{ denom: DENOM, amount }],
-    { amount: [{ denom: DENOM, amount: '5000' }], gas: '120000' });
+    { amount: [{ denom: DENOM, amount: '10000' }], gas: '250000' });
   if (r.code) throw new Error(r.rawLog);
   return r.transactionHash;
 }
