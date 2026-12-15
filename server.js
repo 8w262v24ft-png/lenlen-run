@@ -6,8 +6,10 @@ import { Secp256k1, Secp256k1Signature, sha256 } from '@cosmjs/crypto';
 import { toBech32, fromBase64, toBase64, toUtf8 } from '@cosmjs/encoding';
 import { DirectSecp256k1HdWallet } from '@cosmjs/proto-signing';
 import { SigningStargateClient } from '@cosmjs/stargate';
+import { Tendermint37Client } from '@cosmjs/tendermint-rpc';
 
 const E = process.env;
+const CHAIN_ID = E.CHAIN_ID || 'neorinth-1';
 const RPC = E.RPC || 'https://rpc.neorinth.io';
 const DENOM = E.DENOM || 'uneorinth', PREFIX = E.PREFIX || 'cosmos';
 const FILE = E.DATA_FILE || './data.json', MAXD = +(E.MAX_DAILY || 20);
@@ -37,7 +39,11 @@ async function pay(to, amount) {
   if (!client) {
     const w = await DirectSecp256k1HdWallet.fromMnemonic(E.MNEMONIC, { prefix: PREFIX });
     from = (await w.getAccounts())[0].address;
-    client = await SigningStargateClient.connectWithSigner(RPC, w);
+    // connectWithSigner ruft /status ab, und dessen voting_power (1e18) sprengt die 53-Bit-Zahlen von cosmjs.
+    // Darum: Verbindung ohne Status-Abfrage, Chain-ID fest setzen.
+    const tm = await Tendermint37Client.connect(RPC);
+    client = await SigningStargateClient.createWithSigner(tm, w);
+    client.chainId = CHAIN_ID;
   }
   const r = await client.sendTokens(from, to, [{ denom: DENOM, amount }],
     FEE);
